@@ -3,6 +3,9 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"net/url"
+	"strconv"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -10,7 +13,22 @@ import (
 	"github.com/truck8ai/battlefaeries-cli/internal/format"
 )
 
+var (
+	battleListPage        int
+	battleListLimit       int
+	battleListSort        string
+	battleListBots        string
+	battleListMinTrophies int
+	battleListMaxTrophies int
+)
+
 func init() {
+	battleListCmd.Flags().IntVar(&battleListPage, "page", 1, "Page number")
+	battleListCmd.Flags().IntVar(&battleListLimit, "limit", 20, "Opponents per page (1-50)")
+	battleListCmd.Flags().StringVar(&battleListSort, "sort", "closest", "Sort order: closest, trophies_desc, trophies_asc, power_desc, power_asc")
+	battleListCmd.Flags().StringVar(&battleListBots, "bots", "all", "House bots filter: all, only, exclude")
+	battleListCmd.Flags().IntVar(&battleListMinTrophies, "min-trophies", -1, "Minimum opponent trophies")
+	battleListCmd.Flags().IntVar(&battleListMaxTrophies, "max-trophies", -1, "Maximum opponent trophies")
 	rootCmd.AddCommand(battleCmd)
 	battleCmd.AddCommand(battleListCmd)
 }
@@ -49,7 +67,15 @@ var battleCmd = &cobra.Command{
 				TrophyChange int    `json:"trophyChange"`
 				WinStreak    int    `json:"winStreak"`
 				BattleLogId  string `json:"battleLogId"`
+				Notices      []struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"notices"`
 			} `json:"battleResult"`
+			Player struct {
+				Gold     int `json:"gold"`
+				Trophies int `json:"trophies"`
+			} `json:"player"`
 		}
 		json.Unmarshal(data, &resp)
 		r := resp.BattleResult
@@ -64,7 +90,11 @@ var battleCmd = &cobra.Command{
 		}
 
 		fmt.Printf("  Gold: %+d  Trophies: %+d  Streak: %d\n", r.GoldChange, r.TrophyChange, r.WinStreak)
+		fmt.Printf("  Now: %d gold, %d trophies\n", resp.Player.Gold, resp.Player.Trophies)
 		fmt.Printf("  Replay: bf replay %s\n", r.BattleLogId)
+		for _, n := range r.Notices {
+			color.Yellow("  ! %s", n.Message)
+		}
 		return nil
 	},
 }
@@ -78,7 +108,32 @@ var battleListCmd = &cobra.Command{
 			return err
 		}
 
-		data, err := c.Get("/opponents")
+		params := url.Values{}
+		if battleListPage > 1 {
+			params.Set("page", strconv.Itoa(battleListPage))
+		}
+		if battleListLimit != 20 && battleListLimit > 0 {
+			params.Set("limit", strconv.Itoa(battleListLimit))
+		}
+		if battleListSort != "" && battleListSort != "closest" {
+			params.Set("sort", battleListSort)
+		}
+		if battleListBots != "" && battleListBots != "all" {
+			params.Set("bots", battleListBots)
+		}
+		if battleListMinTrophies >= 0 {
+			params.Set("minTrophies", strconv.Itoa(battleListMinTrophies))
+		}
+		if battleListMaxTrophies >= 0 {
+			params.Set("maxTrophies", strconv.Itoa(battleListMaxTrophies))
+		}
+
+		endpoint := "/opponents"
+		if encoded := params.Encode(); encoded != "" {
+			endpoint += "?" + encoded
+		}
+
+		data, err := c.Get(endpoint)
 		if err != nil {
 			return err
 		}
@@ -89,11 +144,14 @@ var battleListCmd = &cobra.Command{
 		}
 
 		var resp struct {
-			Opponents []client.Opponent `json:"opponents"`
+			Opponents  []client.Opponent `json:"opponents"`
+			Page       int               `json:"page"`
+			Total      int               `json:"total"`
+			TotalPages int               `json:"totalPages"`
 		}
 		json.Unmarshal(data, &resp)
 
-		headers := []string{"ID", "Name", "Trophies", "Power", "Team", "Agent"}
+		headers := []string{"ID", "Name", "Trophies", "Power", "Rewards", "Team", "Agent"}
 		var rows [][]string
 		for _, o := range resp.Opponents {
 			agent := ""
@@ -111,13 +169,26 @@ var battleListCmd = &cobra.Command{
 			if teamSummary == "" {
 				teamSummary = fmt.Sprintf("%d faeries", o.FaerieCount)
 			}
+			name := o.DisplayName
+			if o.IsHouseBot {
+				name += " [bot]"
+			}
+			rewards := fmt.Sprintf("%d%%", int(math.Round(o.TrophyGapMultiplier*100)))
+			if o.LimitReached {
+				rewards = "limit"
+			} else if o.DecisiveToday > 0 {
+				rewards = fmt.Sprintf("%s (%d/10)", rewards, o.DecisiveToday)
+			}
 			rows = append(rows, []string{
-				o.ID[:8], o.DisplayName,
+				o.ID[:8], name,
 				fmt.Sprintf("%d", o.Trophies), fmt.Sprintf("%d", o.CombatPower),
-				teamSummary, agent,
+				rewards, teamSummary, agent,
 			})
 		}
 		fmt.Print(format.Table(headers, rows))
+		if resp.TotalPages > 1 {
+			fmt.Printf("\n  Page %d/%d (%d opponents)\n", resp.Page, resp.TotalPages, resp.Total)
+		}
 		return nil
 	},
 }

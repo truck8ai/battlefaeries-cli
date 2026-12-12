@@ -41,7 +41,7 @@ var historyCmd = &cobra.Command{
 		}
 
 		var resp struct {
-			Battles []client.BattleHistory `json:"battles"`
+			Battles []client.BattleHistory `json:"history"`
 		}
 		json.Unmarshal(data, &resp)
 
@@ -50,18 +50,33 @@ var historyCmd = &cobra.Command{
 			return nil
 		}
 
-		headers := []string{"Log ID", "Attacker", "Defender", "Gold", "Trophies", "Date"}
+		headers := []string{"Log ID", "Attacker", "Defender", "Result", "Gold", "Trophies", "Date"}
 		var rows [][]string
 		for _, b := range resp.Battles {
 			rows = append(rows, []string{
-				b.BattleLogID[:8],
+				shortID(b.BattleLogID),
 				b.AttackerName, b.DefenderName,
+				b.Result,
 				fmt.Sprintf("%+d", b.AttackerGoldChange),
 				fmt.Sprintf("%+d", b.AttackerTrophyChange),
-				b.CreatedAt[:10],
+				shortDate(b.CreatedAt),
 			})
 		}
 		fmt.Print(format.Table(headers, rows))
 		return nil
 	},
+}
+
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func shortDate(ts string) string {
+	if len(ts) > 10 {
+		return ts[:10]
+	}
+	return ts
 }

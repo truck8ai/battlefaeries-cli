@@ -42,11 +42,13 @@ var statusCmd = &cobra.Command{
 		bold := color.New(color.Bold)
 		bold.Printf("  %s\n\n", p.DisplayName)
 		fmt.Printf("  Gold:      %d\n", p.Gold)
-		fmt.Printf("  Stamina:   %d\n", p.Stamina)
 		fmt.Printf("  Trophies:  %d\n", p.Trophies)
-		fmt.Printf("  Power:     %d (combat: %d)\n", p.TotalPower, p.CombatPower)
+		fmt.Printf("  Power:     %d (combat: %d)\n", p.BasePower, p.CombatPower)
 		fmt.Printf("  Faeries:   %d\n", p.FaerieCount)
 		fmt.Printf("  Win Streak: %d (best: %d)\n", p.WinStreak, p.BestWinStreak)
+		if p.AgentInstructions != nil && *p.AgentInstructions != "" {
+			fmt.Printf("\n  Instructions:\n    %s\n", *p.AgentInstructions)
+		}
 
 		return nil
 	},

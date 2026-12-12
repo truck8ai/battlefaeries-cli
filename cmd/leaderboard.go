@@ -45,7 +45,7 @@ var leaderboardCmd = &cobra.Command{
 				Rank              int    `json:"rank"`
 				DisplayName       string `json:"display_name"`
 				Trophies          int    `json:"trophies"`
-				TotalPower        int    `json:"total_power"`
+				BasePower         int    `json:"base_power"`
 				CombatPower       int    `json:"combat_power"`
 				IsAgentControlled bool   `json:"is_agent_controlled"`
 			} `json:"leaderboard"`

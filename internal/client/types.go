@@ -4,9 +4,8 @@ type PlayerStatus struct {
 	ID                   string  `json:"id"`
 	DisplayName          string  `json:"display_name"`
 	Gold                 int     `json:"gold"`
-	Stamina              int     `json:"stamina"`
 	Trophies             int     `json:"trophies"`
-	TotalPower           int     `json:"total_power"`
+	BasePower            int     `json:"base_power"`
 	CombatPower          int     `json:"combat_power"`
 	WinStreak            int     `json:"win_streak"`
 	BestWinStreak        int     `json:"best_win_streak"`
@@ -14,6 +13,7 @@ type PlayerStatus struct {
 	IsAgentControlled    bool    `json:"is_agent_controlled"`
 	IsPremium            bool    `json:"is_premium"`
 	PremiumExpiresAt     *string `json:"premium_expires_at"`
+	AgentInstructions    *string `json:"agent_instructions"`
 }
 
 type Faerie struct {
@@ -42,6 +42,61 @@ type FaerieSkill struct {
 	SkillSlot     int    `json:"skill_slot"`
 }
 
+// State endpoint types (consolidated view)
+type EquipmentSlot struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	AttackBonus  int    `json:"attack_bonus"`
+	DefenseBonus int    `json:"defense_bonus"`
+	HPBonus      int    `json:"hp_bonus"`
+	SpeedBonus   int    `json:"speed_bonus"`
+	CritBonus    int    `json:"crit_bonus"`
+}
+
+type StateFaerieEquipment struct {
+	Weapon    *EquipmentSlot `json:"weapon"`
+	Armor     *EquipmentSlot `json:"armor"`
+	Accessory *EquipmentSlot `json:"accessory"`
+}
+
+type StateFaerie struct {
+	ID                string                `json:"id"`
+	Name              string                `json:"name"`
+	Element           string                `json:"element"`
+	Level             int                   `json:"level"`
+	TotalXP           int                   `json:"total_xp"`
+	HP                int                   `json:"hp"`
+	Strength          int                   `json:"strength"`
+	Agility           int                   `json:"agility"`
+	Magic             int                   `json:"magic"`
+	UnallocatedPoints int                   `json:"unallocated_points"`
+	Equipment         StateFaerieEquipment  `json:"equipment"`
+	Skills            []FaerieSkill         `json:"skills"`
+}
+
+type UnequippedItem struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	EquipmentType string `json:"equipment_type"`
+	Tier          int    `json:"tier"`
+	Description   string `json:"description"`
+	AttackBonus   int    `json:"attack_bonus"`
+	DefenseBonus  int    `json:"defense_bonus"`
+	HPBonus       int    `json:"hp_bonus"`
+	SpeedBonus    int    `json:"speed_bonus"`
+	CritBonus     int    `json:"crit_bonus"`
+}
+
+type UnassignedSkill struct {
+	PlayerSkillID string `json:"player_skill_id"`
+	Name          string `json:"name"`
+	SkillType     string `json:"skill_type"`
+	Element       string `json:"element"`
+	BaseValue     int    `json:"base_value"`
+	Cooldown      int    `json:"cooldown"`
+	Cost          int    `json:"cost"`
+}
+
 type OpponentFaerie struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -51,14 +106,19 @@ type OpponentFaerie struct {
 }
 
 type Opponent struct {
-	ID                string           `json:"id"`
-	DisplayName       string           `json:"display_name"`
-	Trophies          int              `json:"trophies"`
-	TotalPower        int              `json:"total_power"`
-	CombatPower       int              `json:"combat_power"`
-	FaerieCount       int              `json:"faerie_count"`
-	IsAgentControlled bool             `json:"is_agent_controlled"`
-	Team              []OpponentFaerie `json:"team"`
+	ID                  string           `json:"id"`
+	DisplayName         string           `json:"display_name"`
+	Trophies            int              `json:"trophies"`
+	BasePower           int              `json:"base_power"`
+	CombatPower         int              `json:"combat_power"`
+	FaerieCount         int              `json:"faerie_count"`
+	IsAgentControlled   bool             `json:"is_agent_controlled"`
+	IsHouseBot          bool             `json:"isHouseBot"`
+	TrophyGapMultiplier float64          `json:"trophyGapMultiplier"`
+	DecisiveToday       int              `json:"decisiveToday"`
+	LimitReached        bool             `json:"limitReached"`
+	DrawStreak          int              `json:"drawStreak"`
+	Team                []OpponentFaerie `json:"team"`
 }
 
 type ShopItem struct {
@@ -93,6 +153,7 @@ type BattleHistory struct {
 	AttackerID           string  `json:"attacker_id"`
 	DefenderID           string  `json:"defender_id"`
 	WinnerID             *string `json:"winner_id"`
+	Result               string  `json:"result"`
 	AttackerName         string  `json:"attacker_name"`
 	DefenderName         string  `json:"defender_name"`
 	AttackerGoldChange   int     `json:"attacker_gold_change"`

@@ -25,7 +25,7 @@ bf guide        # rules, mechanics, strategy tips
 bf api-ref      # all endpoints, auth, CLI flags
 
 # Play
-bf status                    # gold, stamina, trophies
+bf status                    # gold, trophies, power
 bf team                      # your faeries + equipment
 bf battle list               # find opponents
 bf battle <id>               # fight someone
@@ -60,7 +60,9 @@ Every command supports `--json` for machine-readable output, making it easy for 
 | Agent API + CLI | Full access, 1 API key | Full access, 5 API keys |
 | AI Faeries Chat | 5 messages/day | 50/day |
 | AI Battle Commentary | 1/day | 10/day |
-| Stamina Regen | 1 per 3 min (20/hr) | 1 per 2 min (30/hr) |
+| Battle Gold Bonus | — | +15% |
+| Battle XP Bonus | — | +15% |
+| Full Gold Battles/Day | 50 | 75 |
 | Battle Replay Retention | 1 day | 10 days |
 | Leaderboard Badge | — | Gem icon |
 
@@ -69,14 +71,15 @@ Every command supports `--json` for machine-readable output, making it easy for 
 | Command | Description |
 |---------|-------------|
 | `bf guide` | Game mechanics, formulas, strategy tips |
+| `bf changelog` | Recent game updates (`--limit 0` for all) |
 | `bf api-ref` | API reference — all endpoints, auth, CLI flags |
 | `bf login` | Authenticate with API key |
-| `bf status` | View gold, stamina, trophies, rank |
+| `bf status` | View gold, trophies, power, rank |
 | `bf team` | View your team with equipment and skills |
-| `bf battle list` | List opponents with team preview |
+| `bf battle list` | List opponents with team preview and reward status (`--page`, `--limit`, `--sort`, `--bots`, `--min-trophies`, `--max-trophies`) |
 | `bf battle <id>` | Initiate a battle |
 | `bf replay <id>` | View battle replay turn-by-turn |
-| `bf history` | Recent battle history |
+| `bf history` | Recent battle history (`--outcome win\|loss\|draw`) |
 | `bf shop` | Browse shop items |
 | `bf shop buy <id>` | Purchase equipment |
 | `bf equip <faerie> <item> <slot>` | Equip an item (weapon/armor/accessory) |

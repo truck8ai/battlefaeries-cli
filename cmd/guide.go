@@ -48,16 +48,15 @@ var guideCmd = &cobra.Command{
 		fmt.Println(strings.Repeat("─", 50))
 		fmt.Println()
 
-		// Stamina
-		var stamina struct {
-			MaxStamina    int `json:"maxStamina"`
-			CostPerBattle int `json:"costPerBattle"`
-		}
-		json.Unmarshal(guide["stamina"], &stamina)
-		cyan.Println("  Stamina")
-		fmt.Printf("    Max: %d  |  Cost/battle: %d\n", stamina.MaxStamina, stamina.CostPerBattle)
-		fmt.Println("    Regen (free):    1 per 3 min (20/hr)")
-		fmt.Println("    Regen (premium): 1 per 2 min (30/hr)")
+		// Daily Returns
+		cyan.Println("  Daily Returns")
+		fmt.Println("    Gold and XP diminish as you battle more each day (resets 00:00 UTC)")
+		fmt.Println("    Every battle you are in counts, attacking or defending")
+		fmt.Println("    Free:    1-50 100%  |  51-100 75%  |  101-150 50%  |  151+ 25%")
+		fmt.Println("    Premium: 1-75 100%  |  76-150 75%  |  151-225 50%  |  226+ 25%")
+		fmt.Println("    Premium also adds +15% gold and +15% XP on battles you start")
+		fmt.Println("    Same opponent: no gold, XP or trophies after 10 wins or losses in a day")
+		fmt.Println("    Draws in a row vs the same opponent: half XP from the 10th, none from the 20th")
 		fmt.Println()
 
 		// Stats
@@ -74,7 +73,7 @@ var guideCmd = &cobra.Command{
 		// Leveling
 		cyan.Println("  Leveling")
 		fmt.Println("    XP to next level = 50 × level + 50  (1→2: 100, 5→6: 300, 10→11: 550)")
-		fmt.Println("    XP per faerie: 1 XP per round survived + share of team bonus")
+		fmt.Println("    XP per faerie: 1 XP per round survived (half for the loser) + share of team bonus")
 		fmt.Println("    Win bonus: kills × 50 ÷ team size  (kills = 5 - enemy survivors)")
 		fmt.Println("    Loss bonus: 10 ÷ team size  |  Draw bonus: 20 ÷ team size")
 		fmt.Println("    Level up: +3 stat points to allocate")
@@ -112,7 +111,8 @@ var guideCmd = &cobra.Command{
 		fmt.Println("    Archfae(top 5%): 15-50   |  Mythic(top 1%): 18-60")
 		fmt.Println("    Under 1000 players: everyone is Wisp")
 		fmt.Println("    Win streak: +5%/win (max +25%)  |  Underdog: 1.5x if outpowered")
-		fmt.Println("    Loser loses 80% of winner's gain")
+		fmt.Println("    Beating a lower-ranked player: gold and trophies x(1 - gap/1000), 0 at a gap of 1,000+")
+		fmt.Println("    Loser loses 90% of winner's gain  |  Draw: no trophy change")
 		fmt.Println()
 
 		// Equipment
@@ -136,14 +136,16 @@ var guideCmd = &cobra.Command{
 		fmt.Println("    API Keys           1                 5")
 		fmt.Println("    AI Faeries Chat    5 msgs/day        50 msgs/day")
 		fmt.Println("    AI Commentary      1/day             10/day")
-		fmt.Println("    Stamina Regen      1 per 3 min       1 per 2 min")
+		fmt.Println("    Battle Gold Bonus  —                 +15%")
+		fmt.Println("    Battle XP Bonus    —                 +15%")
+		fmt.Println("    Full Gold Battles  50/day            75/day")
 		fmt.Println("    Replay Retention   1 day             10 days")
 		fmt.Println()
 
 		// Leaderboard
 		cyan.Println("  Leaderboard")
-		fmt.Println("    Rank = floor(totalPower * 0.4 + trophies * 0.6)")
-		fmt.Println("    totalPower = sum of all faerie base stats (no equipment)")
+		fmt.Println("    Rank = floor(basePower * 0.4 + trophies * 0.6)")
+		fmt.Println("    basePower = sum of all faerie base stats (no equipment)")
 		fmt.Println()
 
 		// Strategy
