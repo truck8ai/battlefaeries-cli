@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
+	"unicode"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -13,14 +16,311 @@ func init() {
 	rootCmd.AddCommand(guideCmd)
 }
 
+type orderedKV struct {
+	Key   string
+	Value interface{}
+}
+
+type orderedObject struct {
+	Entries []orderedKV
+}
+
+func parseOrderedJSON(data []byte) (interface{}, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	val, err := decodeOrderedValue(dec)
+	if err != nil {
+		return nil, err
+	}
+	return val, nil
+}
+
+func decodeOrderedValue(dec *json.Decoder) (interface{}, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return tok, nil
+	}
+	switch delim {
+	case '{':
+		obj := &orderedObject{}
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, ok := keyTok.(string)
+			if !ok {
+				return nil, fmt.Errorf("expected object key, got %T", keyTok)
+			}
+			val, err := decodeOrderedValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			obj.Entries = append(obj.Entries, orderedKV{Key: key, Value: val})
+		}
+		// consume '}'
+		if _, err := dec.Token(); err != nil {
+			return nil, err
+		}
+		return obj, nil
+	case '[':
+		var arr []interface{}
+		for dec.More() {
+			val, err := decodeOrderedValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			arr = append(arr, val)
+		}
+		// consume ']'
+		if _, err := dec.Token(); err != nil {
+			return nil, err
+		}
+		return arr, nil
+	default:
+		return nil, fmt.Errorf("unexpected delimiter %q", delim)
+	}
+}
+
+func formatGuideKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	// Preserve keys that are ranges or ALL_CAPS_CODES as-is.
+	if strings.ContainsAny(key, "-+") || (strings.ToUpper(key) == key && strings.Contains(key, "_")) {
+		return key
+	}
+
+	var words []string
+	var cur strings.Builder
+	runes := []rune(key)
+	for i, r := range runes {
+		if r == '_' {
+			if cur.Len() > 0 {
+				words = append(words, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		if i > 0 && unicode.IsUpper(r) && !unicode.IsUpper(runes[i-1]) {
+			if cur.Len() > 0 {
+				words = append(words, cur.String())
+				cur.Reset()
+			}
+		} else if i > 0 && unicode.IsDigit(r) && !unicode.IsDigit(runes[i-1]) {
+			if cur.Len() > 0 {
+				words = append(words, cur.String())
+				cur.Reset()
+			}
+		}
+		cur.WriteRune(r)
+	}
+	if cur.Len() > 0 {
+		words = append(words, cur.String())
+	}
+
+	acronyms := map[string]string{
+		"hp":  "HP",
+		"xp":  "XP",
+		"ai":  "AI",
+		"api": "API",
+		"id":  "ID",
+		"vs":  "vs",
+		"pvp": "PvP",
+	}
+
+	for i, w := range words {
+		lower := strings.ToLower(w)
+		if repl, ok := acronyms[lower]; ok {
+			words[i] = repl
+			continue
+		}
+		r := []rune(w)
+		r[0] = unicode.ToUpper(r[0])
+		words[i] = string(r)
+	}
+	return strings.Join(words, " ")
+}
+
+func isScalar(v interface{}) bool {
+	switch v.(type) {
+	case string, json.Number, bool, nil:
+		return true
+	default:
+		return false
+	}
+}
+
+func formatScalar(v interface{}) string {
+	switch t := v.(type) {
+	case nil:
+		return "none"
+	case string:
+		return t
+	case json.Number:
+		return t.String()
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+func isShortStringArray(arr []interface{}) bool {
+	if len(arr) == 0 || len(arr) > 8 {
+		return false
+	}
+	totalLen := 0
+	for _, item := range arr {
+		s, ok := item.(string)
+		if !ok {
+			return false
+		}
+		if len(s) > 24 {
+			return false
+		}
+		totalLen += len(s)
+	}
+	return totalLen <= 80
+}
+
+func isCompactScalarObject(obj *orderedObject) bool {
+	if len(obj.Entries) == 0 || len(obj.Entries) > 8 {
+		return false
+	}
+	totalLen := 0
+	for _, e := range obj.Entries {
+		if !isScalar(e.Value) {
+			if arr, ok := e.Value.([]interface{}); ok && isShortStringArray(arr) {
+				for _, item := range arr {
+					totalLen += len(formatScalar(item)) + 2
+				}
+				totalLen += len(e.Key) + 4
+				continue
+			}
+			return false
+		}
+		valStr := formatScalar(e.Value)
+		if len(valStr) > 36 {
+			return false
+		}
+		totalLen += len(e.Key) + len(valStr) + 4
+	}
+	return totalLen <= 120
+}
+
+func formatCompactObject(obj *orderedObject) string {
+	parts := make([]string, 0, len(obj.Entries))
+	for _, e := range obj.Entries {
+		var valStr string
+		if arr, ok := e.Value.([]interface{}); ok {
+			items := make([]string, len(arr))
+			for i, item := range arr {
+				items[i] = formatScalar(item)
+			}
+			valStr = strings.Join(items, ", ")
+		} else {
+			valStr = formatScalar(e.Value)
+		}
+		parts = append(parts, fmt.Sprintf("%s: %s", formatGuideKey(e.Key), valStr))
+	}
+	return strings.Join(parts, "  |  ")
+}
+
+func renderGuideValue(w io.Writer, val interface{}, indent int) {
+	prefix := strings.Repeat("  ", indent)
+	switch v := val.(type) {
+	case *orderedObject:
+		for _, e := range v.Entries {
+			label := formatGuideKey(e.Key)
+			switch sub := e.Value.(type) {
+			case *orderedObject:
+				if isCompactScalarObject(sub) {
+					fmt.Fprintf(w, "%s%s: %s\n", prefix, label, formatCompactObject(sub))
+				} else {
+					fmt.Fprintf(w, "%s%s:\n", prefix, label)
+					renderGuideValue(w, sub, indent+1)
+				}
+			case []interface{}:
+				if isShortStringArray(sub) {
+					items := make([]string, len(sub))
+					for i, item := range sub {
+						items[i] = formatScalar(item)
+					}
+					fmt.Fprintf(w, "%s%s: %s\n", prefix, label, strings.Join(items, ", "))
+				} else {
+					fmt.Fprintf(w, "%s%s:\n", prefix, label)
+					renderGuideValue(w, sub, indent+1)
+				}
+			default:
+				fmt.Fprintf(w, "%s%s: %s\n", prefix, label, formatScalar(sub))
+			}
+		}
+	case []interface{}:
+		for _, item := range v {
+			if isScalar(item) {
+				fmt.Fprintf(w, "%s- %s\n", prefix, formatScalar(item))
+			} else if obj, ok := item.(*orderedObject); ok && isCompactScalarObject(obj) {
+				fmt.Fprintf(w, "%s- %s\n", prefix, formatCompactObject(obj))
+			} else {
+				fmt.Fprintf(w, "%s-\n", prefix)
+				renderGuideValue(w, item, indent+1)
+			}
+		}
+	default:
+		fmt.Fprintf(w, "%s%s\n", prefix, formatScalar(v))
+	}
+}
+
+func renderGuideResponse(data []byte) (string, error) {
+	var resp struct {
+		Guide json.RawMessage `json:"guide"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return "", fmt.Errorf("unexpected response: %w", err)
+	}
+	if len(resp.Guide) == 0 || string(resp.Guide) == "null" {
+		return "", fmt.Errorf("guide data missing from response")
+	}
+
+	parsed, err := parseOrderedJSON(resp.Guide)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse guide: %w", err)
+	}
+	rootObj, ok := parsed.(*orderedObject)
+	if !ok {
+		return "", fmt.Errorf("unexpected guide format")
+	}
+
+	var sb strings.Builder
+	bold := color.New(color.Bold)
+	cyan := color.New(color.FgCyan)
+
+	bold.Fprintln(&sb, "  Battle Faeries - Game Guide")
+	sb.WriteString(strings.Repeat("─", 50) + "\n\n")
+
+	for _, section := range rootObj.Entries {
+		cyan.Fprintf(&sb, "  %s\n", formatGuideKey(section.Key))
+		renderGuideValue(&sb, section.Value, 2)
+		sb.WriteString("\n")
+	}
+
+	sb.WriteString("  Use: bf guide --json  for full machine-readable guide\n")
+	return sb.String(), nil
+}
+
 var guideCmd = &cobra.Command{
 	Use:   "guide",
 	Short: "Show game mechanics and strategy guide",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
-		}
+		c := newPublicClient()
 
 		data, err := c.Get("/guide")
 		if err != nil {
@@ -32,133 +332,11 @@ var guideCmd = &cobra.Command{
 			return nil
 		}
 
-		var resp struct {
-			Guide json.RawMessage `json:"guide"`
+		out, err := renderGuideResponse(data)
+		if err != nil {
+			return err
 		}
-		json.Unmarshal(data, &resp)
-
-		var guide map[string]json.RawMessage
-		json.Unmarshal(resp.Guide, &guide)
-
-		bold := color.New(color.Bold)
-		cyan := color.New(color.FgCyan)
-		green := color.New(color.FgGreen)
-
-		bold.Println("  Battle Faeries — Game Guide")
-		fmt.Println(strings.Repeat("─", 50))
-		fmt.Println()
-
-		// Daily Returns
-		cyan.Println("  Daily Returns")
-		fmt.Println("    Gold and XP diminish as you battle more each day (resets 00:00 UTC)")
-		fmt.Println("    Every battle you are in counts, attacking or defending")
-		fmt.Println("    Free:    1-50 100%  |  51-100 75%  |  101-150 50%  |  151+ 25%")
-		fmt.Println("    Premium: 1-75 100%  |  76-150 75%  |  151-225 50%  |  226+ 25%")
-		fmt.Println("    Premium also adds +15% gold and +15% XP on battles you start")
-		fmt.Println("    Same opponent: no gold, XP or trophies after 10 wins or losses in a day")
-		fmt.Println("    Draws in a row vs the same opponent: half XP from the 10th, none from the 20th")
-		fmt.Println()
-
-		// Stats
-		cyan.Println("  Stat Formulas")
-		fmt.Println("    Attack  = strength + floor(magic * 0.5) + equipment")
-		fmt.Println("    Defense = floor(str * 0.7) + floor(agi * 0.7) + equipment")
-		fmt.Println("    Speed   = agility + equipment")
-		fmt.Println("    Crit    = 3 + floor(magic / 5) + equipment  (percentage)")
-		fmt.Println("    HP      = hp + equipment  (1 allocated point = +10 HP)")
-		fmt.Println("    Skill Power = baseValue * (1 + magic * 0.015)")
-		fmt.Println("    Base stats: HP 200 | STR 5 | AGI 5 | MAG 4")
-		fmt.Printf("    Stat points per level: %d\n\n", 3)
-
-		// Leveling
-		cyan.Println("  Leveling")
-		fmt.Println("    XP to next level = 50 × level + 50  (1→2: 100, 5→6: 300, 10→11: 550)")
-		fmt.Println("    XP per faerie: 1 XP per round survived (half for the loser) + share of team bonus")
-		fmt.Println("    Win bonus: kills × 50 ÷ team size  (kills = 5 - enemy survivors)")
-		fmt.Println("    Loss bonus: 10 ÷ team size  |  Draw bonus: 20 ÷ team size")
-		fmt.Println("    Level up: +3 stat points to allocate")
-		fmt.Println("    Stat reset: bf stats <id> --reset (returns to base, recovers all points)")
-		fmt.Println()
-
-		// Battle
-		cyan.Println("  Battle")
-		fmt.Println("    Team size: 5 faeries  |  Max turns: 200")
-		fmt.Println("    Damage = attack * (100/(100+defense)) * variance(±10%)")
-		fmt.Println("    Crit: 2x  |  Element advantage: 1.5x  |  Weakness: 0.67x")
-		fmt.Println("    Speed soft-cap at 50 (sqrt scaling above)")
-		fmt.Println()
-
-		// Elements
-		cyan.Println("  Elements")
-		fmt.Println("    Fire    → strong vs Nature, Shadow  | weak vs Water, Void")
-		fmt.Println("    Water   → strong vs Fire, Void      | weak vs Nature, Light")
-		fmt.Println("    Nature  → strong vs Water, Light     | weak vs Fire, Shadow")
-		fmt.Println("    Light   → strong vs Shadow, Water    | weak vs Void, Nature")
-		fmt.Println("    Shadow  → strong vs Nature, Void     | weak vs Light, Fire")
-		fmt.Println("    Void    → strong vs Light, Fire      | weak vs Shadow, Water")
-		fmt.Println()
-
-		// Gold
-		cyan.Println("  Gold (victory bonus by Fae Court bracket)")
-		fmt.Println("    Wisp: 250  |  Sprite: 500  |  Sylph: 900  |  Archfae: 1500  |  Mythic: 2200")
-		fmt.Println("    Kill bonus: 50g per enemy faerie defeated")
-		fmt.Println("    Steal on win: min(loser_gold * 2%, 300g)")
-		fmt.Println()
-
-		// Trophies
-		cyan.Println("  Trophies (percentile brackets — Fae Court)")
-		fmt.Println("    Wisp(bottom 60%): 8-35   |  Sprite(top 40%): 10-40  |  Sylph(top 15%): 12-45")
-		fmt.Println("    Archfae(top 5%): 15-50   |  Mythic(top 1%): 18-60")
-		fmt.Println("    Under 1000 players: everyone is Wisp")
-		fmt.Println("    Win streak: +5%/win (max +25%)  |  Underdog: 1.5x if outpowered")
-		fmt.Println("    Beating a lower-ranked player: gold and trophies x(1 - gap/1000), 0 at a gap of 1,000+")
-		fmt.Println("    Loser loses 90% of winner's gain  |  Draw: no trophy change")
-		fmt.Println()
-
-		// Equipment
-		cyan.Println("  Equipment Tiers")
-		fmt.Println("    T1 Common:    1-3k gold     T2 Uncommon: 5-13k gold")
-		fmt.Println("    T3 Rare:      25-50k gold   T4 Epic:     100-200k gold")
-		fmt.Println("    T5 Legendary: 400-880k gold")
-		fmt.Println("    Slots: weapon, armor, accessory (1 each per faerie)")
-		fmt.Println()
-
-		// Rate Limits
-		cyan.Println("  Rate Limits")
-		fmt.Println("    Global: 200 req/min  |  Reads: 120/min  |  Writes: 30/min  |  Battles: 10/min")
-		fmt.Println()
-
-		// Premium Tiers
-		cyan.Println("  Free vs Premium ($4.99/mo)")
-		fmt.Println("    Agent API is FREE for all players.")
-		fmt.Println("    Feature            Free              Premium")
-		fmt.Println("    ─────────────────  ────────────────  ────────────────")
-		fmt.Println("    API Keys           1                 5")
-		fmt.Println("    AI Faeries Chat    5 msgs/day        50 msgs/day")
-		fmt.Println("    AI Commentary      1/day             10/day")
-		fmt.Println("    Battle Gold Bonus  —                 +15%")
-		fmt.Println("    Battle XP Bonus    —                 +15%")
-		fmt.Println("    Full Gold Battles  50/day            75/day")
-		fmt.Println("    Replay Retention   1 day             10 days")
-		fmt.Println()
-
-		// Leaderboard
-		cyan.Println("  Leaderboard")
-		fmt.Println("    Rank = floor(basePower * 0.4 + trophies * 0.6)")
-		fmt.Println("    basePower = sum of all faerie base stats (no equipment)")
-		fmt.Println()
-
-		// Strategy
-		green.Println("  Strategy Tips")
-		fmt.Println("    1. Farm weakest opponent for gold + trophies")
-		fmt.Println("    3. Buy T1 weapons for all 5 faeries (biggest power spike)")
-		fmt.Println("    4. Allocate stat points: str + agi are strong early")
-		fmt.Println("    5. Buy armor after all weapons equipped")
-		fmt.Println("    6. Save for T2 gear mid-game")
-		fmt.Println("    7. Win streaks compound — chain battles for +25% trophies")
-		fmt.Println()
-		fmt.Println("    Use: bf guide --json  for full machine-readable guide")
-
+		fmt.Print(out)
 		return nil
 	},
 }

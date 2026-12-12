@@ -33,31 +33,36 @@ var inventoryCmd = &cobra.Command{
 		}
 
 		var resp struct {
-			Equipment []client.Equipment `json:"equipment"`
+			Inventory []client.Equipment `json:"inventory"`
 		}
-		json.Unmarshal(data, &resp)
-
-		if len(resp.Equipment) == 0 {
-			fmt.Println("  No equipment owned.")
-			return nil
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
 		}
 
-		headers := []string{"ID", "Name", "Type", "Tier", "ATK", "DEF", "HP", "SPD", "CRIT", "Equipped"}
-		var rows [][]string
-		for _, e := range resp.Equipment {
-			equipped := ""
-			if e.EquippedOn != nil {
-				equipped = (*e.EquippedOn)[:8]
-			}
-			rows = append(rows, []string{
-				e.ID[:8], e.Name, e.EquipmentType,
-				fmt.Sprintf("T%d", e.Tier),
-				fmt.Sprintf("%d", e.AttackBonus), fmt.Sprintf("%d", e.DefenseBonus),
-				fmt.Sprintf("%d", e.HPBonus), fmt.Sprintf("%d", e.SpeedBonus),
-				fmt.Sprintf("%d", e.CritBonus), equipped,
-			})
-		}
-		fmt.Print(format.Table(headers, rows))
+		fmt.Print(formatInventory(resp.Inventory))
 		return nil
 	},
+}
+
+func formatInventory(items []client.Equipment) string {
+	if len(items) == 0 {
+		return "  No equipment owned.\n"
+	}
+
+	headers := []string{"ID", "Name", "Type", "Tier", "ATK", "DEF", "HP", "SPD", "CRIT", "Equipped"}
+	var rows [][]string
+	for _, e := range items {
+		equipped := ""
+		if e.EquippedOn != nil {
+			equipped = *e.EquippedOn
+		}
+		rows = append(rows, []string{
+			e.ID, e.Name, e.EquipmentType,
+			fmt.Sprintf("T%d", e.Tier),
+			fmt.Sprintf("%d", e.AttackBonus), fmt.Sprintf("%d", e.DefenseBonus),
+			fmt.Sprintf("%d", e.HPBonus), fmt.Sprintf("%d", e.SpeedBonus),
+			fmt.Sprintf("%d", e.CritBonus), equipped,
+		})
+	}
+	return format.Table(headers, rows)
 }

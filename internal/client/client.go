@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/truck8ai/battlefaeries-cli/internal/config"
@@ -48,7 +49,7 @@ func New() (*Client, error) {
 	}
 
 	return &Client{
-		baseURL: cfg.APIURL,
+		baseURL: strings.TrimRight(cfg.APIURL, "/"),
 		apiKey:  cfg.APIKey,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
@@ -57,14 +58,47 @@ func New() (*Client, error) {
 	}, nil
 }
 
+// NewPublic creates a client that works without an API key (for public read endpoints).
+// If the user has a saved config, its API URL, key, and log preference are still honored.
+func NewPublic() *Client {
+	cfg, err := config.Load()
+	if err != nil || cfg == nil {
+		cfg = &config.Config{APIURL: config.DefaultAPIURL}
+	}
+	baseURL := cfg.APIURL
+	if baseURL == "" {
+		baseURL = config.DefaultAPIURL
+	}
+	return &Client{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		apiKey:  cfg.APIKey,
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+		},
+		logEnabled: cfg.LogEnabled,
+	}
+}
+
 func NewWithKey(baseURL, apiKey string) *Client {
 	return &Client{
-		baseURL: baseURL,
+		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
 	}
+}
+
+// SetBaseURL overrides the API base URL (for --api-url flag).
+func (c *Client) SetBaseURL(baseURL string) {
+	if baseURL != "" {
+		c.baseURL = strings.TrimRight(baseURL, "/")
+	}
+}
+
+// BaseURL returns the configured API base URL.
+func (c *Client) BaseURL() string {
+	return c.baseURL
 }
 
 // SetLogEnabled overrides the config-based log setting (for --log flag)
@@ -103,7 +137,9 @@ func (c *Client) do(method, path string, body interface{}) (json.RawMessage, err
 		return nil, err
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "battlefaeries-cli/1.0")
 

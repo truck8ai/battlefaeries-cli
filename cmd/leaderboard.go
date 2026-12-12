@@ -3,16 +3,72 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/truck8ai/battlefaeries-cli/internal/client"
 	"github.com/truck8ai/battlefaeries-cli/internal/format"
 )
 
-var leaderboardType string
+var (
+	leaderboardType  string
+	leaderboardLimit int
+)
 
 func init() {
 	leaderboardCmd.Flags().StringVarP(&leaderboardType, "type", "t", "combined", "Leaderboard type: combined, power, trophies")
+	leaderboardCmd.Flags().IntVar(&leaderboardLimit, "limit", 50, "Maximum number of players to show (1-100)")
 	rootCmd.AddCommand(leaderboardCmd)
+}
+
+type leaderboardEntry struct {
+	ID                string         `json:"id"`
+	Rank              client.FlexInt `json:"rank"`
+	DisplayName       string         `json:"display_name"`
+	Trophies          int            `json:"trophies"`
+	BasePower         int            `json:"base_power"`
+	CombatPower       int            `json:"combat_power"`
+	IsAgentControlled bool           `json:"is_agent_controlled"`
+}
+
+type leaderboardResponse struct {
+	Type        string             `json:"type"`
+	Leaderboard []leaderboardEntry `json:"leaderboard"`
+	YourRank    client.FlexInt     `json:"yourRank"`
+}
+
+func parseLeaderboardResponse(data []byte) (*leaderboardResponse, error) {
+	var resp leaderboardResponse
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("unexpected response: %w", err)
+	}
+	return &resp, nil
+}
+
+func formatLeaderboard(resp *leaderboardResponse) string {
+	var sb strings.Builder
+	headers := []string{"#", "Name", "Trophies", "Power", "Agent"}
+
+	var rows [][]string
+	for _, p := range resp.Leaderboard {
+		agent := ""
+		if p.IsAgentControlled {
+			agent = "🤖"
+		}
+		rows = append(rows, []string{
+			fmt.Sprintf("%d", int(p.Rank)), p.DisplayName,
+			fmt.Sprintf("%d", p.Trophies), fmt.Sprintf("%d", p.CombatPower),
+			agent,
+		})
+	}
+	sb.WriteString(format.Table(headers, rows))
+
+	if int(resp.YourRank) > 0 {
+		sb.WriteString(fmt.Sprintf("\n  Your rank: #%d (%s)\n", int(resp.YourRank), resp.Type))
+	}
+	return sb.String()
 }
 
 var leaderboardCmd = &cobra.Command{
@@ -24,9 +80,17 @@ var leaderboardCmd = &cobra.Command{
 			return err
 		}
 
-		endpoint := "/leaderboard"
+		params := url.Values{}
 		if leaderboardType != "" && leaderboardType != "combined" {
-			endpoint = fmt.Sprintf("/leaderboard?type=%s", leaderboardType)
+			params.Set("type", leaderboardType)
+		}
+		if leaderboardLimit > 0 && leaderboardLimit != 50 {
+			params.Set("limit", strconv.Itoa(leaderboardLimit))
+		}
+
+		endpoint := "/leaderboard"
+		if encoded := params.Encode(); encoded != "" {
+			endpoint += "?" + encoded
 		}
 
 		data, err := c.Get(endpoint)
@@ -39,39 +103,12 @@ var leaderboardCmd = &cobra.Command{
 			return nil
 		}
 
-		var resp struct {
-			Type        string `json:"type"`
-			Leaderboard []struct {
-				Rank              int    `json:"rank"`
-				DisplayName       string `json:"display_name"`
-				Trophies          int    `json:"trophies"`
-				BasePower         int    `json:"base_power"`
-				CombatPower       int    `json:"combat_power"`
-				IsAgentControlled bool   `json:"is_agent_controlled"`
-			} `json:"leaderboard"`
-			YourRank int `json:"yourRank"`
+		resp, err := parseLeaderboardResponse(data)
+		if err != nil {
+			return err
 		}
-		json.Unmarshal(data, &resp)
 
-		headers := []string{"#", "Name", "Trophies", "Power", "Agent"}
-
-		var rows [][]string
-		for _, p := range resp.Leaderboard {
-			agent := ""
-			if p.IsAgentControlled {
-				agent = "🤖"
-			}
-			rows = append(rows, []string{
-				fmt.Sprintf("%d", p.Rank), p.DisplayName,
-				fmt.Sprintf("%d", p.Trophies), fmt.Sprintf("%d", p.CombatPower),
-				agent,
-			})
-		}
-		fmt.Print(format.Table(headers, rows))
-
-		if resp.YourRank > 0 {
-			fmt.Printf("\n  Your rank: #%d (%s)\n", resp.YourRank, resp.Type)
-		}
+		fmt.Print(formatLeaderboard(resp))
 		return nil
 	},
 }

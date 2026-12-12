@@ -37,49 +37,60 @@ var teamCmd = &cobra.Command{
 		var resp struct {
 			Team []client.Faerie `json:"team"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 
 		if len(args) > 0 {
-			name := strings.ToLower(args[0])
+			query := strings.ToLower(args[0])
 			for _, f := range resp.Team {
-				if strings.ToLower(f.Name) == name {
-					printFaerieDetail(f)
+				if strings.ToLower(f.Name) == query || strings.ToLower(f.ID) == query {
+					fmt.Print(formatFaerieDetail(f))
 					return nil
 				}
 			}
 			return fmt.Errorf("faerie '%s' not found", args[0])
 		}
 
-		headers := []string{"Name", "Lv", "Element", "HP", "STR", "AGI", "MAG", "Pts", "Weapon", "Armor", "Accessory"}
-		var rows [][]string
-		for _, f := range resp.Team {
-			rows = append(rows, []string{
-				f.Name, fmt.Sprintf("%d", f.Level), f.Element,
-				fmt.Sprintf("%d", f.HP), fmt.Sprintf("%d", f.Strength),
-				fmt.Sprintf("%d", f.Agility), fmt.Sprintf("%d", f.Magic),
-				fmt.Sprintf("%d", f.UnallocatedPoints),
-				strOrDash(f.WeaponName), strOrDash(f.ArmorName), strOrDash(f.AccessoryName),
-			})
-		}
-
-		fmt.Print(format.Table(headers, rows))
+		fmt.Print(formatTeamTable(resp.Team))
 		return nil
 	},
 }
 
-func printFaerieDetail(f client.Faerie) {
+func formatTeamTable(team []client.Faerie) string {
+	headers := []string{"ID", "Name", "Lv", "Element", "HP", "STR", "AGI", "MAG", "Pts", "Weapon", "Armor", "Accessory"}
+	var rows [][]string
+	for _, f := range team {
+		rows = append(rows, []string{
+			f.ID, f.Name, fmt.Sprintf("%d", f.Level), f.Element,
+			fmt.Sprintf("%d", f.HP), fmt.Sprintf("%d", f.Strength),
+			fmt.Sprintf("%d", f.Agility), fmt.Sprintf("%d", f.Magic),
+			fmt.Sprintf("%d", f.UnallocatedPoints),
+			strOrDash(f.WeaponName), strOrDash(f.ArmorName), strOrDash(f.AccessoryName),
+		})
+	}
+	return format.Table(headers, rows)
+}
+
+func formatFaerieDetail(f client.Faerie) string {
+	var sb strings.Builder
 	bold := color.New(color.Bold)
-	bold.Printf("  %s", f.Name)
-	fmt.Printf("  [%s]  Lv.%d\n\n", f.Element, f.Level)
-	fmt.Printf("  HP: %d  STR: %d  AGI: %d  MAG: %d\n", f.HP, f.Strength, f.Agility, f.Magic)
-	fmt.Printf("  XP: %d  Unallocated: %d\n", f.TotalXP, f.UnallocatedPoints)
+	bold.Fprintf(&sb, "  %s", f.Name)
+	sb.WriteString(fmt.Sprintf("  [%s]  Lv.%d\n", f.Element, f.Level))
+	sb.WriteString(fmt.Sprintf("  ID: %s\n\n", f.ID))
+	sb.WriteString(fmt.Sprintf("  HP: %d  STR: %d  AGI: %d  MAG: %d\n", f.HP, f.Strength, f.Agility, f.Magic))
+	sb.WriteString(fmt.Sprintf("  XP: %d  Unallocated: %d\n", f.TotalXP, f.UnallocatedPoints))
+	sb.WriteString(fmt.Sprintf("  Weapon: %s  |  Armor: %s  |  Accessory: %s\n",
+		strOrDash(f.WeaponName), strOrDash(f.ArmorName), strOrDash(f.AccessoryName)))
 
 	if len(f.Skills) > 0 {
-		fmt.Println("\n  Skills:")
+		sb.WriteString("\n  Skills:\n")
 		for _, s := range f.Skills {
-			fmt.Printf("    [%d] %s (%s/%s) Power:%d\n", s.SkillSlot, s.Name, s.SkillType, s.Element, s.Power)
+			sb.WriteString(fmt.Sprintf("    [%d] %s (%s/%s) Power:%d CD:%d  (%s)\n",
+				s.SkillSlot, s.Name, s.SkillType, s.Element, s.EffectivePower(), s.Cooldown, s.PlayerSkillID))
 		}
 	}
+	return sb.String()
 }
 
 func strOrDash(s *string) string {

@@ -27,10 +27,7 @@ var changelogCmd = &cobra.Command{
 	Use:   "changelog",
 	Short: "Show recent game updates",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
-		}
+		c := newPublicClient()
 
 		data, err := c.Get("/changelog")
 		if err != nil {
@@ -54,27 +51,32 @@ var changelogCmd = &cobra.Command{
 			entries = entries[:changelogLimit]
 		}
 
-		bold := color.New(color.Bold)
-		dim := color.New(color.Faint)
-		for i, e := range entries {
-			if i > 0 {
-				fmt.Println()
-			}
-			bold.Printf("  %s", e.Title)
-			dim.Printf("  %s\n", e.Date)
-			for _, item := range e.Items {
-				fmt.Printf("    - %s\n", plainText(item))
-			}
-			if len(e.ForBotBuilders) > 0 {
-				fmt.Println()
-				fmt.Println("    For bot builders:")
-				for _, item := range e.ForBotBuilders {
-					fmt.Printf("    - %s\n", plainText(item))
-				}
-			}
-		}
+		fmt.Print(formatChangelog(entries))
 		return nil
 	},
+}
+
+func formatChangelog(entries []changelogEntry) string {
+	var sb strings.Builder
+	bold := color.New(color.Bold)
+	dim := color.New(color.Faint)
+	for i, e := range entries {
+		if i > 0 {
+			sb.WriteString("\n")
+		}
+		bold.Fprintf(&sb, "  %s", e.Title)
+		dim.Fprintf(&sb, "  %s\n", e.Date)
+		for _, item := range e.Items {
+			sb.WriteString(fmt.Sprintf("    - %s\n", plainText(item)))
+		}
+		if len(e.ForBotBuilders) > 0 {
+			sb.WriteString("\n    For bot builders:\n")
+			for _, item := range e.ForBotBuilders {
+				sb.WriteString(fmt.Sprintf("    - %s\n", plainText(item)))
+			}
+		}
+	}
+	return sb.String()
 }
 
 // plainText drops the backticks used for inline code.

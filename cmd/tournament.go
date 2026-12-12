@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -15,6 +16,82 @@ func init() {
 	tournamentsCmd.AddCommand(tournamentJoinCmd)
 	tournamentsCmd.AddCommand(tournamentLeaveCmd)
 	tournamentsCmd.AddCommand(tournamentInfoCmd)
+}
+
+type tournamentInfoResponse struct {
+	Tournament   client.TournamentDetail        `json:"tournament"`
+	Participants []client.TournamentParticipant `json:"participants"`
+}
+
+func formatTournamentsList(tournaments []client.Tournament) string {
+	if len(tournaments) == 0 {
+		return "  No tournaments available.\n"
+	}
+
+	headers := []string{"ID", "Name", "Status", "Max", "Prize", "Type", "Players", "Joined"}
+	var rows [][]string
+	for _, t := range tournaments {
+		joined := ""
+		if t.IsRegistered {
+			joined = "✓"
+		}
+		rows = append(rows, []string{
+			t.ID, t.Name, t.Status,
+			fmt.Sprintf("%d", t.MaxPlayers),
+			fmt.Sprintf("%d", t.PrizeTrophies),
+			t.ParticipantType,
+			fmt.Sprintf("%d", t.ParticipantCount),
+			joined,
+		})
+	}
+	return format.Table(headers, rows)
+}
+
+func formatTournamentInfo(resp *tournamentInfoResponse) string {
+	var sb strings.Builder
+	t := resp.Tournament
+	bold := color.New(color.Bold)
+
+	bold.Fprintf(&sb, "  %s\n", t.Name)
+	sb.WriteString(fmt.Sprintf("  ID: %s\n\n", t.ID))
+	sb.WriteString(fmt.Sprintf("  Status:     %s\n", t.Status))
+	sb.WriteString(fmt.Sprintf("  Players:    %d/%d\n", len(resp.Participants), t.MaxPlayers))
+	sb.WriteString(fmt.Sprintf("  Prize:      %d trophies\n", t.PrizeTrophies))
+	if t.TotalRounds > 0 {
+		sb.WriteString(fmt.Sprintf("  Rounds:     %d/%d\n", t.CurrentRound, t.TotalRounds))
+	}
+	registered := "no"
+	if t.IsRegistered {
+		registered = "yes"
+	}
+	sb.WriteString(fmt.Sprintf("  Registered: %s\n", registered))
+	if t.RegistrationDeadline != nil && *t.RegistrationDeadline != "" {
+		sb.WriteString(fmt.Sprintf("  Deadline:   %s\n", *t.RegistrationDeadline))
+	}
+	if t.WinnerID != nil && *t.WinnerID != "" {
+		sb.WriteString(fmt.Sprintf("  Winner ID:  %s\n", *t.WinnerID))
+	}
+	if t.Description != nil && *t.Description != "" {
+		sb.WriteString(fmt.Sprintf("\n  %s\n", *t.Description))
+	}
+
+	sb.WriteString("\n")
+	bold.Fprintf(&sb, "  Participants (%d)\n\n", len(resp.Participants))
+	if len(resp.Participants) == 0 {
+		sb.WriteString("  No participants yet.\n")
+	} else {
+		headers := []string{"Player ID", "Name", "Trophies", "Power"}
+		var rows [][]string
+		for _, p := range resp.Participants {
+			rows = append(rows, []string{
+				p.PlayerID, p.DisplayName,
+				fmt.Sprintf("%d", p.Trophies),
+				fmt.Sprintf("%d", p.CombatPower),
+			})
+		}
+		sb.WriteString(format.Table(headers, rows))
+	}
+	return sb.String()
 }
 
 var tournamentsCmd = &cobra.Command{
@@ -39,30 +116,11 @@ var tournamentsCmd = &cobra.Command{
 		var resp struct {
 			Tournaments []client.Tournament `json:"tournaments"`
 		}
-		json.Unmarshal(data, &resp)
-
-		if len(resp.Tournaments) == 0 {
-			fmt.Println("  No tournaments available.")
-			return nil
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
 		}
 
-		headers := []string{"ID", "Name", "Status", "Max", "Prize", "Type", "Players", "Joined"}
-		var rows [][]string
-		for _, t := range resp.Tournaments {
-			joined := ""
-			if t.IsRegistered {
-				joined = "✓"
-			}
-			rows = append(rows, []string{
-				t.ID[:8], t.Name, t.Status,
-				fmt.Sprintf("%d", t.MaxPlayers),
-				fmt.Sprintf("%d", t.PrizeTrophies),
-				t.ParticipantType,
-				fmt.Sprintf("%d", t.ParticipantCount),
-				joined,
-			})
-		}
-		fmt.Print(format.Table(headers, rows))
+		fmt.Print(formatTournamentsList(resp.Tournaments))
 		return nil
 	},
 }
@@ -147,7 +205,12 @@ var tournamentInfoCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Println(string(data))
+		var resp tournamentInfoResponse
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
+
+		fmt.Print(formatTournamentInfo(&resp))
 		return nil
 	},
 }

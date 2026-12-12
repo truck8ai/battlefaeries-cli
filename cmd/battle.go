@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -77,7 +78,9 @@ var battleCmd = &cobra.Command{
 				Trophies int `json:"trophies"`
 			} `json:"player"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 		r := resp.BattleResult
 
 		switch r.Winner {
@@ -143,52 +146,62 @@ var battleListCmd = &cobra.Command{
 			return nil
 		}
 
-		var resp struct {
-			Opponents  []client.Opponent `json:"opponents"`
-			Page       int               `json:"page"`
-			Total      int               `json:"total"`
-			TotalPages int               `json:"totalPages"`
+		var resp opponentsListResponse
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
 		}
-		json.Unmarshal(data, &resp)
 
-		headers := []string{"ID", "Name", "Trophies", "Power", "Rewards", "Team", "Agent"}
-		var rows [][]string
-		for _, o := range resp.Opponents {
-			agent := ""
-			if o.IsAgentControlled {
-				agent = "🤖"
-			}
-			// Build team summary showing elements
-			teamSummary := ""
-			for i, f := range o.Team {
-				if i > 0 {
-					teamSummary += " "
-				}
-				teamSummary += format.ElementShort(f.Element)
-			}
-			if teamSummary == "" {
-				teamSummary = fmt.Sprintf("%d faeries", o.FaerieCount)
-			}
-			name := o.DisplayName
-			if o.IsHouseBot {
-				name += " [bot]"
-			}
-			rewards := fmt.Sprintf("%d%%", int(math.Round(o.TrophyGapMultiplier*100)))
-			if o.LimitReached {
-				rewards = "limit"
-			} else if o.DecisiveToday > 0 {
-				rewards = fmt.Sprintf("%s (%d/10)", rewards, o.DecisiveToday)
-			}
-			rows = append(rows, []string{
-				o.ID[:8], name,
-				fmt.Sprintf("%d", o.Trophies), fmt.Sprintf("%d", o.CombatPower),
-				rewards, teamSummary, agent,
-			})
-		}
-		fmt.Print(format.Table(headers, rows))
-		if resp.TotalPages > 1 {
-			fmt.Printf("\n  Page %d/%d (%d opponents)\n", resp.Page, resp.TotalPages, resp.Total)
-		}
+		fmt.Print(formatOpponentsList(&resp))
 		return nil
 	},
+}
+
+type opponentsListResponse struct {
+	Opponents  []client.Opponent `json:"opponents"`
+	Page       int               `json:"page"`
+	Total      int               `json:"total"`
+	TotalPages int               `json:"totalPages"`
+}
+
+func formatOpponentsList(resp *opponentsListResponse) string {
+	var sb strings.Builder
+	headers := []string{"ID", "Name", "Trophies", "Power", "Rewards", "Team", "Agent"}
+	var rows [][]string
+	for _, o := range resp.Opponents {
+		agent := ""
+		if o.IsAgentControlled {
+			agent = "🤖"
+		}
+		// Build team summary showing elements
+		teamSummary := ""
+		for i, f := range o.Team {
+			if i > 0 {
+				teamSummary += " "
+			}
+			teamSummary += format.ElementShort(f.Element)
+		}
+		if teamSummary == "" {
+			teamSummary = fmt.Sprintf("%d faeries", o.FaerieCount)
+		}
+		name := o.DisplayName
+		if o.IsHouseBot {
+			name += " [bot]"
+		}
+		rewards := fmt.Sprintf("%d%%", int(math.Round(o.TrophyGapMultiplier*100)))
+		if o.LimitReached {
+			rewards = "limit"
+		} else if o.DecisiveToday > 0 {
+			rewards = fmt.Sprintf("%s (%d/10)", rewards, o.DecisiveToday)
+		}
+		rows = append(rows, []string{
+			o.ID, name,
+			fmt.Sprintf("%d", o.Trophies), fmt.Sprintf("%d", o.CombatPower),
+			rewards, teamSummary, agent,
+		})
+	}
+	sb.WriteString(format.Table(headers, rows))
+	if resp.TotalPages > 1 {
+		sb.WriteString(fmt.Sprintf("\n  Page %d/%d (%d opponents)\n", resp.Page, resp.TotalPages, resp.Total))
+	}
+	return sb.String()
 }

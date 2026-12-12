@@ -26,7 +26,7 @@ var loginCmd = &cobra.Command{
 		}
 
 		if apiURL != "" {
-			cfg.APIURL = apiURL
+			cfg.APIURL = strings.TrimRight(apiURL, "/")
 		}
 
 		reader := bufio.NewReader(os.Stdin)

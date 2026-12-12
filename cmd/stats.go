@@ -54,7 +54,9 @@ var statsCmd = &cobra.Command{
 			var resp struct {
 				PointsRecovered int `json:"pointsRecovered"`
 			}
-			json.Unmarshal(data, &resp)
+			if err := json.Unmarshal(data, &resp); err != nil {
+				return fmt.Errorf("unexpected response: %w", err)
+			}
 			color.Green("  Stats reset to base values. %d points recovered.", resp.PointsRecovered)
 			return nil
 		}
@@ -91,7 +93,9 @@ var statsCmd = &cobra.Command{
 				Magic    int `json:"magic"`
 			} `json:"allocated"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 		a := resp.Allocated
 		color.Green("  Stats allocated: HP+%d STR+%d AGI+%d MAG+%d", a.HP, a.Strength, a.Agility, a.Magic)
 		return nil

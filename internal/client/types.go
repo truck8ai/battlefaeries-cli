@@ -1,5 +1,51 @@
 package client
 
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// FlexInt unmarshals a JSON integer encoded as either a number (1) or a string ("1"),
+// treating null or empty string as 0.
+type FlexInt int
+
+func (f *FlexInt) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" || trimmed == `""` {
+		*f = 0
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err == nil {
+		*f = FlexInt(n)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return fmt.Errorf("invalid integer value %s: %w", trimmed, err)
+	}
+	if s == "" {
+		*f = 0
+		return nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return fmt.Errorf("invalid integer string %q: %w", s, err)
+	}
+	*f = FlexInt(n)
+	return nil
+}
+
+type DailyRewards struct {
+	BattlesToday    int     `json:"battlesToday"`
+	GoldMultiplier  float64 `json:"goldMultiplier"`
+	XPMultiplier    float64 `json:"xpMultiplier"`
+	NextReductionAt *int    `json:"nextReductionAt"`
+	ResetsAt        string  `json:"resetsAt"`
+}
+
 type PlayerStatus struct {
 	ID                   string  `json:"id"`
 	DisplayName          string  `json:"display_name"`
@@ -35,11 +81,24 @@ type Faerie struct {
 
 type FaerieSkill struct {
 	PlayerSkillID string `json:"player_skill_id"`
+	SkillID       string `json:"skill_id,omitempty"`
 	Name          string `json:"name"`
+	Description   string `json:"description,omitempty"`
 	SkillType     string `json:"skill_type"`
 	Element       string `json:"element"`
+	BaseValue     int    `json:"base_value"`
 	Power         int    `json:"power"`
+	Cooldown      int    `json:"cooldown"`
+	MaxUses       *int   `json:"max_uses,omitempty"`
 	SkillSlot     int    `json:"skill_slot"`
+}
+
+// EffectivePower returns BaseValue if non-zero, falling back to legacy Power.
+func (s FaerieSkill) EffectivePower() int {
+	if s.BaseValue != 0 {
+		return s.BaseValue
+	}
+	return s.Power
 }
 
 // State endpoint types (consolidated view)
@@ -140,6 +199,7 @@ type Equipment struct {
 	Name          string  `json:"name"`
 	EquipmentType string  `json:"equipment_type"`
 	Tier          int     `json:"tier"`
+	Description   string  `json:"description,omitempty"`
 	AttackBonus   int     `json:"attack_bonus"`
 	DefenseBonus  int     `json:"defense_bonus"`
 	HPBonus       int     `json:"hp_bonus"`
@@ -157,9 +217,64 @@ type BattleHistory struct {
 	AttackerName         string  `json:"attacker_name"`
 	DefenderName         string  `json:"defender_name"`
 	AttackerGoldChange   int     `json:"attacker_gold_change"`
+	DefenderGoldChange   int     `json:"defender_gold_change"`
+	AttackerXPGained     int     `json:"attacker_xp_gained"`
+	DefenderXPGained     int     `json:"defender_xp_gained"`
 	AttackerTrophyChange int     `json:"attacker_trophy_change"`
+	DefenderTrophyChange int     `json:"defender_trophy_change"`
 	BattleLogID          string  `json:"battle_log_id"`
 	CreatedAt            string  `json:"created_at"`
+}
+
+type SkillCatalogItem struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	SkillType   string `json:"skill_type"`
+	Element     string `json:"element"`
+	BaseValue   int    `json:"base_value"`
+	Cooldown    int    `json:"cooldown"`
+	MaxUses     *int   `json:"max_uses"`
+	Cost        int    `json:"cost"`
+	Price       int    `json:"price"`
+}
+
+// EffectivePrice returns Price if non-zero, falling back to Cost.
+func (s SkillCatalogItem) EffectivePrice() int {
+	if s.Price != 0 {
+		return s.Price
+	}
+	return s.Cost
+}
+
+type OwnedSkill struct {
+	PlayerSkillID string  `json:"player_skill_id"`
+	MasterSkillID string  `json:"master_skill_id"`
+	IsAssigned    bool    `json:"is_assigned"`
+	FaerieID      *string `json:"faerie_id"`
+	SkillSlot     *int    `json:"skill_slot"`
+	Name          string  `json:"name"`
+	Description   string  `json:"description"`
+	SkillType     string  `json:"skill_type"`
+	Element       string  `json:"element"`
+	BaseValue     int     `json:"base_value"`
+	Cooldown      int     `json:"cooldown"`
+	MaxUses       *int    `json:"max_uses"`
+	Cost          int     `json:"cost"`
+	Price         int     `json:"price"`
+}
+
+type OwnedSkillCopy struct {
+	PlayerSkillID string  `json:"player_skill_id"`
+	IsAssigned    bool    `json:"is_assigned"`
+	FaerieID      *string `json:"faerie_id"`
+	SkillSlot     *int    `json:"skill_slot"`
+}
+
+type MarketSkill struct {
+	SkillCatalogItem
+	Owned       bool             `json:"owned"`
+	OwnedCopies []OwnedSkillCopy `json:"owned_copies"`
 }
 
 type Tournament struct {
@@ -171,4 +286,29 @@ type Tournament struct {
 	ParticipantType  string `json:"participant_type"`
 	ParticipantCount int    `json:"participant_count"`
 	IsRegistered     bool   `json:"is_registered"`
+}
+
+type TournamentDetail struct {
+	ID                    string  `json:"id"`
+	Name                  string  `json:"name"`
+	Description           *string `json:"description"`
+	MaxPlayers            int     `json:"max_players"`
+	AllowSelfRegistration bool    `json:"allow_self_registration"`
+	RegistrationDeadline  *string `json:"registration_deadline"`
+	Status                string  `json:"status"`
+	CurrentRound          int     `json:"current_round"`
+	TotalRounds           int     `json:"total_rounds"`
+	WinnerID              *string `json:"winner_id"`
+	PrizeTrophies         int     `json:"prize_trophies"`
+	StartedAt             *string `json:"started_at"`
+	CompletedAt           *string `json:"completed_at"`
+	CreatedAt             string  `json:"created_at"`
+	IsRegistered          bool    `json:"is_registered"`
+}
+
+type TournamentParticipant struct {
+	PlayerID    string `json:"player_id"`
+	DisplayName string `json:"display_name"`
+	Trophies    int    `json:"trophies"`
+	CombatPower int    `json:"combat_power"`
 }

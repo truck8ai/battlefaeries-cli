@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -10,9 +12,30 @@ import (
 	"github.com/truck8ai/battlefaeries-cli/internal/format"
 )
 
+var (
+	shopType string
+	shopTier int
+)
+
 func init() {
+	shopCmd.Flags().StringVarP(&shopType, "type", "t", "", "Filter by type: weapon, armor, accessory")
+	shopCmd.Flags().IntVar(&shopTier, "tier", 0, "Filter by tier (1-5)")
 	rootCmd.AddCommand(shopCmd)
 	shopCmd.AddCommand(shopBuyCmd)
+}
+
+func buildShopEndpoint(basePath, eqType string, tier int) string {
+	params := url.Values{}
+	if eqType != "" {
+		params.Set("type", eqType)
+	}
+	if tier > 0 {
+		params.Set("tier", strconv.Itoa(tier))
+	}
+	if encoded := params.Encode(); encoded != "" {
+		return basePath + "?" + encoded
+	}
+	return basePath
 }
 
 var shopCmd = &cobra.Command{
@@ -24,7 +47,7 @@ var shopCmd = &cobra.Command{
 			return err
 		}
 
-		data, err := c.Get("/shop")
+		data, err := c.Get(buildShopEndpoint("/shop", shopType, shopTier))
 		if err != nil {
 			return err
 		}
@@ -38,7 +61,9 @@ var shopCmd = &cobra.Command{
 			Items []client.ShopItem `json:"items"`
 			Gold  int               `json:"gold"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 
 		fmt.Printf("  Your gold: %d\n\n", resp.Gold)
 
@@ -89,7 +114,9 @@ var shopBuyCmd = &cobra.Command{
 			Item    client.ShopItem `json:"item"`
 			NewGold int             `json:"newGold"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 
 		color.Green("  Purchased %s!", resp.Item.Name)
 		fmt.Printf("  Remaining gold: %d\n", resp.NewGold)

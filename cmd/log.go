@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -194,6 +195,66 @@ var logPathCmd = &cobra.Command{
 	},
 }
 
+type logStats struct {
+	Total     int
+	Successes int
+	Failures  int
+	Battles   int
+	Wins      int
+	Purchases int
+	TotalMs   int64
+}
+
+func battleEntryWon(respData json.RawMessage) bool {
+	var resp struct {
+		BattleResult *struct {
+			Winner string `json:"winner"`
+		} `json:"battleResult"`
+		Winner string `json:"winner"`
+	}
+	if err := json.Unmarshal(respData, &resp); err != nil {
+		return false
+	}
+	if resp.BattleResult != nil && resp.BattleResult.Winner != "" {
+		return resp.BattleResult.Winner == "attacker"
+	}
+	return resp.Winner == "attacker"
+}
+
+func computeLogStats(r io.Reader) logStats {
+	var stats logStats
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
+	for scanner.Scan() {
+		var entry client.LogEntry
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
+			continue
+		}
+
+		stats.Total++
+		stats.TotalMs += entry.DurationMs
+		if entry.Success {
+			stats.Successes++
+		} else {
+			stats.Failures++
+		}
+
+		// Count battles
+		if entry.Method == "POST" && entry.Path == "/battle" && entry.Success {
+			stats.Battles++
+			if battleEntryWon(entry.Response) {
+				stats.Wins++
+			}
+		}
+
+		// Count purchases
+		if entry.Method == "POST" && (strings.Contains(entry.Path, "/purchase") || strings.Contains(entry.Path, "/shop/purchase")) && entry.Success {
+			stats.Purchases++
+		}
+	}
+	return stats
+}
+
 var logStatsCmd = &cobra.Command{
 	Use:   "stats",
 	Short: "Show aggregate statistics from local logs",
@@ -210,74 +271,32 @@ var logStatsCmd = &cobra.Command{
 		}
 		defer f.Close()
 
-		var (
-			total     int
-			successes int
-			failures  int
-			battles   int
-			wins      int
-			purchases int
-			totalMs   int64
-		)
+		stats := computeLogStats(f)
 
-		scanner := bufio.NewScanner(f)
-		scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-		for scanner.Scan() {
-			var entry client.LogEntry
-			if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-				continue
-			}
-
-			total++
-			totalMs += entry.DurationMs
-			if entry.Success {
-				successes++
-			} else {
-				failures++
-			}
-
-			// Count battles
-			if entry.Method == "POST" && entry.Path == "/battle" && entry.Success {
-				battles++
-				// Check if we won by looking at the response
-				var resp struct {
-					Winner string `json:"winner"`
-				}
-				if err := json.Unmarshal(entry.Response, &resp); err == nil && resp.Winner == "attacker" {
-					wins++
-				}
-			}
-
-			// Count purchases
-			if entry.Method == "POST" && (strings.Contains(entry.Path, "/purchase") || strings.Contains(entry.Path, "/shop/purchase")) && entry.Success {
-				purchases++
-			}
-		}
-
-		if total == 0 {
+		if stats.Total == 0 {
 			fmt.Println("No log entries.")
 			return nil
 		}
 
-		avgMs := totalMs / int64(total)
+		avgMs := stats.TotalMs / int64(stats.Total)
 
 		bold := color.New(color.Bold)
 
 		bold.Println("Activity Statistics")
 		fmt.Println(strings.Repeat("─", 40))
-		fmt.Printf("  Total requests:    %d\n", total)
-		fmt.Printf("  Successes:         %s\n", color.GreenString("%d", successes))
-		fmt.Printf("  Failures:          %s\n", color.RedString("%d", failures))
-		fmt.Printf("  Success rate:      %.1f%%\n", float64(successes)/float64(total)*100)
+		fmt.Printf("  Total requests:    %d\n", stats.Total)
+		fmt.Printf("  Successes:         %s\n", color.GreenString("%d", stats.Successes))
+		fmt.Printf("  Failures:          %s\n", color.RedString("%d", stats.Failures))
+		fmt.Printf("  Success rate:      %.1f%%\n", float64(stats.Successes)/float64(stats.Total)*100)
 		fmt.Printf("  Avg latency:       %dms\n", avgMs)
 		fmt.Println()
-		if battles > 0 {
-			fmt.Printf("  Battles fought:    %d\n", battles)
-			fmt.Printf("  Battles won:       %d\n", wins)
-			fmt.Printf("  Win rate:          %.1f%%\n", float64(wins)/float64(battles)*100)
+		if stats.Battles > 0 {
+			fmt.Printf("  Battles fought:    %d\n", stats.Battles)
+			fmt.Printf("  Battles won:       %d\n", stats.Wins)
+			fmt.Printf("  Win rate:          %.1f%%\n", float64(stats.Wins)/float64(stats.Battles)*100)
 		}
-		if purchases > 0 {
-			fmt.Printf("  Purchases:         %d\n", purchases)
+		if stats.Purchases > 0 {
+			fmt.Printf("  Purchases:         %d\n", stats.Purchases)
 		}
 		fmt.Printf("\n  Log file: %s\n", config.LogPath())
 

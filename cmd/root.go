@@ -25,16 +25,31 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&logFlag, "log", false, "Log all API requests/responses to ~/.battlefaeries/logs/activity.jsonl")
 }
 
-// newClient creates an API client with global flags applied.
+// newClient creates an authenticated API client with global flags applied.
 func newClient() (*client.Client, error) {
 	c, err := client.New()
 	if err != nil {
 		return nil, err
 	}
+	if apiURL != "" {
+		c.SetBaseURL(apiURL)
+	}
 	if logFlag {
 		c.SetLogEnabled(true)
 	}
 	return c, nil
+}
+
+// newPublicClient creates an API client that does not require login, with global flags applied.
+func newPublicClient() *client.Client {
+	c := client.NewPublic()
+	if apiURL != "" {
+		c.SetBaseURL(apiURL)
+	}
+	if logFlag {
+		c.SetLogEnabled(true)
+	}
+	return c
 }
 
 func Execute() error {

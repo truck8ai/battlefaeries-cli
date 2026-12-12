@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/fatih/color"
@@ -17,10 +18,7 @@ var apiRefCmd = &cobra.Command{
 	Use:   "api-ref",
 	Short: "Show API reference — all endpoints, auth, and CLI flags",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c, err := newClient()
-		if err != nil {
-			return err
-		}
+		c := newPublicClient()
 
 		data, err := c.Get("/api-ref")
 		if err != nil {
@@ -35,7 +33,9 @@ var apiRefCmd = &cobra.Command{
 		var resp struct {
 			ApiRef json.RawMessage `json:"apiRef"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 
 		var ref struct {
 			Authentication struct {
@@ -59,7 +59,9 @@ var apiRefCmd = &cobra.Command{
 			} `json:"cli"`
 			Notes []string `json:"notes"`
 		}
-		json.Unmarshal(resp.ApiRef, &ref)
+		if err := json.Unmarshal(resp.ApiRef, &ref); err != nil {
+			return fmt.Errorf("unexpected api-ref format: %w", err)
+		}
 
 		bold := color.New(color.Bold)
 		cyan := color.New(color.FgCyan)
@@ -98,9 +100,14 @@ var apiRefCmd = &cobra.Command{
 
 		// CLI flags
 		cyan.Println("  Global CLI Flags")
-		for flag, desc := range ref.Cli.Flags {
+		flagNames := make([]string, 0, len(ref.Cli.Flags))
+		for flag := range ref.Cli.Flags {
+			flagNames = append(flagNames, flag)
+		}
+		sort.Strings(flagNames)
+		for _, flag := range flagNames {
 			green.Printf("    %-20s", flag)
-			fmt.Printf(" %s\n", desc)
+			fmt.Printf(" %s\n", ref.Cli.Flags[flag])
 		}
 		fmt.Println()
 

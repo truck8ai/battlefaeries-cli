@@ -12,7 +12,7 @@ type Config struct {
 	LogEnabled bool   `json:"log_enabled,omitempty"`
 }
 
-const defaultAPIURL = "https://battlefaeries.vercel.app"
+const DefaultAPIURL = "https://battlefaeries.com"
 
 func configDir() string {
 	home, _ := os.UserHomeDir()
@@ -27,7 +27,7 @@ func Load() (*Config, error) {
 	data, err := os.ReadFile(configPath())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &Config{APIURL: defaultAPIURL}, nil
+			return &Config{APIURL: DefaultAPIURL}, nil
 		}
 		return nil, err
 	}
@@ -38,7 +38,7 @@ func Load() (*Config, error) {
 	}
 
 	if cfg.APIURL == "" {
-		cfg.APIURL = defaultAPIURL
+		cfg.APIURL = DefaultAPIURL
 	}
 
 	return &cfg, nil

@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -12,6 +14,47 @@ import (
 func init() {
 	rootCmd.AddCommand(statusCmd)
 	rootCmd.AddCommand(whoamiCmd)
+}
+
+func formatDailyRewards(d *client.DailyRewards) string {
+	if d == nil {
+		return ""
+	}
+	goldPct := int(math.Round(d.GoldMultiplier * 100))
+	xpPct := int(math.Round(d.XPMultiplier * 100))
+	line := fmt.Sprintf("  Daily:     %d battles today (%d%% gold, %d%% XP)", d.BattlesToday, goldPct, xpPct)
+	if d.NextReductionAt != nil {
+		line += fmt.Sprintf(", next drop at #%d", *d.NextReductionAt)
+	}
+	if d.ResetsAt != "" {
+		line += fmt.Sprintf(" (resets %s)", d.ResetsAt)
+	}
+	return line + "\n"
+}
+
+type statusResponse struct {
+	Player       client.PlayerStatus  `json:"player"`
+	DailyRewards *client.DailyRewards `json:"dailyRewards"`
+}
+
+func formatStatus(resp *statusResponse) string {
+	var sb strings.Builder
+	p := resp.Player
+
+	bold := color.New(color.Bold)
+	bold.Fprintf(&sb, "  %s\n\n", p.DisplayName)
+	sb.WriteString(fmt.Sprintf("  Gold:       %d\n", p.Gold))
+	sb.WriteString(fmt.Sprintf("  Trophies:   %d\n", p.Trophies))
+	sb.WriteString(fmt.Sprintf("  Power:      %d (combat: %d)\n", p.BasePower, p.CombatPower))
+	sb.WriteString(fmt.Sprintf("  Faeries:    %d\n", p.FaerieCount))
+	sb.WriteString(fmt.Sprintf("  Win Streak: %d (best: %d)\n", p.WinStreak, p.BestWinStreak))
+	if resp.DailyRewards != nil {
+		sb.WriteString(formatDailyRewards(resp.DailyRewards))
+	}
+	if p.AgentInstructions != nil && *p.AgentInstructions != "" {
+		sb.WriteString(fmt.Sprintf("\n  Instructions:\n    %s\n", *p.AgentInstructions))
+	}
+	return sb.String()
 }
 
 var statusCmd = &cobra.Command{
@@ -33,23 +76,12 @@ var statusCmd = &cobra.Command{
 			return nil
 		}
 
-		var resp struct {
-			Player client.PlayerStatus `json:"player"`
-		}
-		json.Unmarshal(data, &resp)
-		p := resp.Player
-
-		bold := color.New(color.Bold)
-		bold.Printf("  %s\n\n", p.DisplayName)
-		fmt.Printf("  Gold:      %d\n", p.Gold)
-		fmt.Printf("  Trophies:  %d\n", p.Trophies)
-		fmt.Printf("  Power:     %d (combat: %d)\n", p.BasePower, p.CombatPower)
-		fmt.Printf("  Faeries:   %d\n", p.FaerieCount)
-		fmt.Printf("  Win Streak: %d (best: %d)\n", p.WinStreak, p.BestWinStreak)
-		if p.AgentInstructions != nil && *p.AgentInstructions != "" {
-			fmt.Printf("\n  Instructions:\n    %s\n", *p.AgentInstructions)
+		var resp statusResponse
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
 		}
 
+		fmt.Print(formatStatus(&resp))
 		return nil
 	},
 }
@@ -68,10 +100,17 @@ var whoamiCmd = &cobra.Command{
 			return err
 		}
 
+		if jsonOutput {
+			fmt.Println(string(data))
+			return nil
+		}
+
 		var resp struct {
 			Player client.PlayerStatus `json:"player"`
 		}
-		json.Unmarshal(data, &resp)
+		if err := json.Unmarshal(data, &resp); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 		fmt.Println(resp.Player.DisplayName)
 		return nil
 	},
